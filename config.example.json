@@ -1,0 +1,30 @@
+{
+  "volcengine": {
+    "app_id": "YOUR_VOLCENGINE_APP_ID",
+    "access_token": "YOUR_VOLCENGINE_ACCESS_TOKEN",
+    "resource_id": "volc.speech.dialog",
+    "app_key": "PlgvMymc7f3tQnJ6",
+    "ws_url": "wss://openspeech.bytedance.com/api/v3/realtime/dialogue",
+    "model": "1.2.1.1",
+    "speaker": "zh_female_xiaohe_jupiter_bigtts",
+    "websearch": {
+      "enabled": true,
+      "type": "web_custom_api",
+      "api_key": "YOUR_VOLCENGINE_WEBSEARCH_API_KEY",
+      "result_count": 5
+    }
+  },
+  "assistant": {
+    "bot_name": "豆包",
+    "user_location": "中国安徽省六安市舒城县",
+    "speaking_style": "语气自然、友好、简洁明快。",
+    "hello_pcm_path": "hello_xiaohe.pcm",
+    "say_hello_fallback": "在喔",
+    "session_idle_timeout": 25.0
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 4399,
+    "models_dir": "../examples/xiaozhi/xiaozhi/models"
+  }
+}

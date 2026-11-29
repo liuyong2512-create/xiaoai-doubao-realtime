@@ -1,0 +1,14 @@
+# 敏感配置与密钥（严禁提交）
+config.json
+.env
+askpass.bat
+
+# 日志与运行缓存
+*.log
+*.pcm
+__pycache__/
+*.pyc
+.venv/
+models/
+firmware/
+Amlogic_Flash_Tool*/
