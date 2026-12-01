@@ -9,8 +9,9 @@
 1. **硬件级 0.1 秒极速唤醒**：复用小爱音箱原厂 4 麦克风阵列「小爱同学」远场唤醒能力，无损静音原版小爱提示音（`/data/sound` 软链接替换），本机 0ms 缓存播报小何台湾腔「在喔」，同时后台并行建立火山引擎实时语音会话。
 2. **真·端到端实时语音 + 实时联网**：直连 `wss://openspeech.bytedance.com/api/v3/realtime/dialogue`（`volc.speech.dialog`），支持 **豆包搜索 `web_custom_api`** 实时查询新闻、赛事、天气，支持自定义常住城市定位。
 3. **精准防回声与随时秒打断**：按 24kHz PCM 实际播放时长精准屏蔽音箱回声（杜绝自言自语），采用 50ms 实时节流推送；播报中途喊 **「小爱同学」** 或 **「停一下」** 0.1 秒内瞬间闭嘴。
-4. **保留原厂酷狗音乐 / 米家控制**：识别到放歌（酷狗）、调音量、定闹钟、开关米家家电等指令时，0 等待极速转交音箱底层 `ubus call mibrain ai_service` 原厂执行，且避免假唤醒冲突。
-5. **省 Token 与零 Docker 轻量运行**：纯 Python 3.12 原生运行（无需 Docker、无需 Visual Studio 编译），待机全在本地离线运行（0 Token 消耗），25 秒无对话自动结束会话。
+4. **免 VIP 全网免费听歌 + 原厂酷狗/米家分流**：内置 `music_player.py`（基于 `yt-dlp` 自动拉取完整版音频 + 本地曲库 `4398` HTTP 直推），说“播放周杰伦的歌曲/Beyond的海阔天空”自动免 VIP 播放完整版并缓存秒播；唤醒“小爱同学”时瞬间强停音乐不盖人声；说“用酷狗播放/调音量/定闹钟/开关家电”自动转交原厂底层执行。
+5. **每日聊天记录可视化查看器 & 极速退下**：按天自动归档 `chat_logs/YYYY-MM-DD.jsonl` 并实时刷新微信气泡风离线网页（支持按日期切换与关键词搜索），桌面一键双击即可查看；说“休息 / 退下 / 拜拜”瞬间回“好的”并秒退回 0 Token 待机。
+6. **省 Token 与零 Docker 轻量运行**：纯 Python 3.12 原生运行（无需 Docker、无需 Visual Studio 编译），待机全在本地离线运行（0 Token 消耗），25 秒无对话自动结束会话。
 
 ---
 
@@ -19,14 +20,17 @@
 ```text
 xiaoai-doubao-realtime/
 ├── doubao_server.py        # 豆包端到端实时语音服务端（零硬编码密钥）
+├── music_player.py         # 免 VIP 全网免费点歌（yt-dlp）与本地曲库 HTTP 服务
+├── open_chat_logs.py       # 每日聊天记录微信气泡风网页查看器
 ├── config.example.json     # 配置文件模板（复制为 config.json 填入密钥）
 ├── keywords.txt            # sherpa-onnx 本地唤醒词与打断词表
 ├── requirements.txt        # Python 依赖列表
 ├── scripts/
 │   ├── flash_lx06.ps1      # LX06 高速自动抓取与一键刷机脚本
 │   ├── mute_xiaoai_tip.sh  # 音箱端：无损静音原版小爱“哎/我在”提示音（可逆）
+│   ├── open_chat_logs.vbs  # 桌面一键无黑框打开每日聊天记录
 │   ├── start_doubao.bat    # Windows 一键启动脚本
-│   └── start_doubao_silent.vbs # Windows 开机静默自启动脚本
+│   └── start_doubao_silent.vbs # Windows 开机静默自启动脚本（UTF-8）
 └── README.md               # 本文档
 ```
 

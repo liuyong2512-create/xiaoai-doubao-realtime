@@ -7,6 +7,7 @@
 - 底层能力保留：放歌（酷狗音乐）、调音量、定闹钟、米家家电控制自动 0 等待转交音箱原厂执行
 """
 import asyncio
+import datetime
 import gzip
 import json
 import os
@@ -19,8 +20,34 @@ import numpy as np
 import sherpa_onnx
 import websockets
 
+import music_player
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+CHAT_LOG_DIR = os.path.join(BASE_DIR, "chat_logs")
+
+
+def log_chat(role: str, text: str):
+    """按日期将对话与点歌记录追加写入 chat_logs/YYYY-MM-DD.jsonl 并实时刷新网页"""
+    try:
+        os.makedirs(CHAT_LOG_DIR, exist_ok=True)
+        now = datetime.datetime.now()
+        path = os.path.join(CHAT_LOG_DIR, f"{now.strftime('%Y-%m-%d')}.jsonl")
+        rec = {
+            "time": now.strftime("%H:%M:%S"),
+            "date": now.strftime("%Y-%m-%d"),
+            "role": role,
+            "text": text,
+        }
+        with open(path, "a", encoding="utf-8") as fp:
+            fp.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        try:
+            import open_chat_logs
+            open_chat_logs.build_html()
+        except Exception:
+            pass
+    except Exception:
+        pass
 
 if not os.path.exists(CONFIG_PATH):
     raise FileNotFoundError(
@@ -273,7 +300,7 @@ class DoubaoBridge:
         try:
             await self.call_xiaoai_rpc(
                 "run_shell",
-                "killall -9 mico_aivs_lab 2>/dev/null; ubus call mediaplayer player_play_operation '{\"action\":\"stop\"}' >/dev/null 2>&1; (sleep 1; /etc/init.d/mico_aivs_lab start >/dev/null 2>&1) &",
+                "killall -9 miplayer mico_aivs_lab 2>/dev/null; mphelper pause >/dev/null 2>&1; ubus call mediaplayer player_play_operation '{\"action\":\"stop\"}' >/dev/null 2>&1; (sleep 1; /etc/init.d/mico_aivs_lab start >/dev/null 2>&1) &",
                 timeout=5.0,
             )
         except Exception:
@@ -350,6 +377,7 @@ class DoubaoBridge:
             self.audio_out_queue.get_nowait()
 
         print(f"🔥 唤醒成功 [{keyword}]，0ms 本地极速应答 + 并行连接豆包...", flush=True)
+        log_chat("system", f"唤醒成功（{keyword}）")
         if self._hello_pcm:
             asyncio.create_task(self.play_pcm_to_xiaoai(self._hello_pcm))
 
@@ -487,8 +515,72 @@ class DoubaoBridge:
         except asyncio.CancelledError:
             pass
 
+    async def play_free_music(self, text: str):
+        """使用 yt-dlp 免费全网搜索或本地曲库直推 LX06 播放完整版音乐（免 VIP）"""
+        self._native_ignore_until = time.monotonic() + 8.0
+        self._interrupt_flag = True
+        self.is_bot_speaking = False
+        while not self.audio_out_queue.empty():
+            try:
+                self.audio_out_queue.get_nowait()
+            except Exception:
+                break
+        asyncio.create_task(self.stop_doubao_session("play_free_music"))
+
+        query = music_player.extract_song_query(text)
+        if not query:
+            await self.forward_to_xiaoai_native(text)
+            return
+
+        if music_player.find_local_song(query) is None:
+            print(f"🔍 正在全网免费搜歌（yt-dlp）: {query}", flush=True)
+            asyncio.create_task(
+                self.call_xiaoai_rpc("run_shell", f"/usr/sbin/tts_play.sh '正在为你找{query}' >/dev/null 2>&1 &", timeout=3.0)
+            )
+
+        url, song_name, cached = await music_player.resolve_song_url(text)
+        if url:
+            src_label = "本地曲库秒播" if cached else "全网免费下载"
+            print(f"🎵 免费点歌成功 [{src_label}]: {song_name} -> {url}", flush=True)
+            log_chat("action", f"免费点歌（{src_label}）：{song_name}")
+            play_payload = json.dumps({"url": url, "type": 1}, ensure_ascii=False).replace("'", "'\\''")
+            cmd = f"killall -9 miplayer 2>/dev/null; ubus call mediaplayer player_play_operation '{{\"action\":\"stop\"}}' >/dev/null 2>&1; (ubus call mediaplayer player_play_url '{play_payload}' >/dev/null 2>&1 || miplayer -f '{url}' >/dev/null 2>&1) &"
+            await self.call_xiaoai_rpc("run_shell", cmd, timeout=5.0)
+        else:
+            print(f"⚠️ 全网搜歌未命中，自动回退酷狗播放: {text}", flush=True)
+            await self.forward_to_xiaoai_native(text)
+
+    @staticmethod
+    def _is_sleep_command(text: str) -> bool:
+        s = re.sub(r"[。！？!?，,\s]+", "", text)
+        if len(s) > 10:
+            return False
+        return bool(re.search(r"^(休息|休息吧|去休息|去休息吧|先休息|你休息吧|退下|退下吧|拜拜|再见|闭嘴|安静|没事了|不用了|好了|行了|停下|停止)$", s))
+
+    async def handle_sleep_command(self, text: str):
+        print(f"💤 收到休息/退下指令: {text} -> 立即结束会话", flush=True)
+        log_chat("action", f"收到休息指令，立即待机：{text}")
+        self._interrupt_flag = True
+        self.is_bot_speaking = False
+        while not self.audio_out_queue.empty():
+            try:
+                self.audio_out_queue.get_nowait()
+            except Exception:
+                break
+        asyncio.create_task(self.stop_doubao_session("user_sleep"))
+        asyncio.create_task(
+            self.call_xiaoai_rpc("run_shell", "/usr/sbin/tts_play.sh '好的' >/dev/null 2>&1 &", timeout=3.0)
+        )
+
+    @staticmethod
+    def _is_free_music_request(text: str) -> bool:
+        if "酷狗" in text:
+            return False
+        return bool(re.search(r"(播放|放一首|放首|放一曲|放歌|来一首|来首|听一首|听首|听.*歌|点一首|点歌)", text))
+
     async def forward_to_xiaoai_native(self, text: str):
         print(f"🎵 极速转交音箱底层（酷狗/米家）: {text}", flush=True)
+        log_chat("action", f"转交酷狗/米家执行：{text}")
         self._native_ignore_until = time.monotonic() + 6.0
         self._interrupt_flag = True
         self.is_bot_speaking = False
@@ -551,6 +643,13 @@ class DoubaoBridge:
                             if txt and not is_interim and txt != self._last_asr_text:
                                 self._last_asr_text = txt
                                 print(f"💬 我说：{txt}", flush=True)
+                                log_chat("user", txt)
+                                if self._is_sleep_command(txt):
+                                    asyncio.create_task(self.handle_sleep_command(txt))
+                                    return
+                                if self._is_free_music_request(txt):
+                                    asyncio.create_task(self.play_free_music(txt))
+                                    return
                                 if self._is_native_device_command(txt):
                                     asyncio.create_task(self.forward_to_xiaoai_native(txt))
                                     return
@@ -567,7 +666,9 @@ class DoubaoBridge:
                         pass
                 elif eid == EVT_CHAT_ENDED:
                     if chat_buf:
-                        print(f"🤖 豆包：{''.join(chat_buf)}", flush=True)
+                        reply = "".join(chat_buf)
+                        print(f"🤖 豆包：{reply}", flush=True)
+                        log_chat("assistant", reply)
                         chat_buf.clear()
                 elif eid == EVT_SESSION_FINISHED:
                     asyncio.create_task(self.stop_doubao_session("session_finished"))
@@ -671,6 +772,7 @@ class DoubaoBridge:
 
 
 async def main():
+    music_player.start_music_http_server()
     print("🚀 正在加载本地离线唤醒模型 (sherpa-onnx)...", flush=True)
     kws = LocalKWS(MODELS_DIR)
     bridge = DoubaoBridge(kws)

@@ -6,6 +6,9 @@ askpass.bat
 # 日志与运行缓存
 *.log
 *.pcm
+chat_logs/
+music/
+yt-dlp.exe
 __pycache__/
 *.pyc
 .venv/
